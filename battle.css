@@ -5,8 +5,14 @@
   --blue: var(--accent);
   --orange: var(--chart-defense);
   --cta: max(64px, 4rem);
+  --switcher-top: calc(var(--safe-top, 0px) + 10px);
+  --switcher-button: max(44px, 2.25rem);
+  --switcher-height: calc(var(--switcher-top) + 3px + var(--switcher-button) + 3px + 8px);
 }
 html { scroll-padding-bottom: var(--dock); }
+html:has(.tabbed-workspace:not([hidden])) {
+  scroll-padding-top: calc(var(--switcher-height) + var(--search-progress, 0px));
+}
 main.page { padding-bottom: calc(var(--dock) + 28px); }
 .app-header {
   position: fixed;
@@ -39,15 +45,24 @@ main.page { padding-bottom: calc(var(--dock) + 28px); }
   color: white;
 }
 .app-tabs button:focus-visible { outline-offset: -4px; outline-color: currentColor; }
+.page-switcher {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  padding: var(--switcher-top) 0 8px;
+  margin-bottom: 6px;
+  background: var(--paper);
+}
 .battle-tabs {
   display: flex;
-  margin: 0 auto 14px;
+  margin: auto;
   max-width: 520px;
   padding: 3px;
   border-radius: 11px;
   background: var(--surface-high);
 }
 .battle-tabs button {
+  min-height: var(--switcher-button);
   flex: 1;
   border: 0;
   background: transparent;
@@ -78,14 +93,14 @@ body:has(.ratio-sheet[open]) .app-header { visibility: hidden; }
 .conditions .comparison { padding:0 12px 12px; }
 .team-summary caption small { color:var(--muted); font-weight:450; }
 #battle-form .workflow-editor > .switcher { margin-top:16px; }
-#battle-form .workflow-pending:empty, #battle-form .workflow-footer .workflow-pending { display:none; }
+.workflow-pending:empty { display:none; }
 .workflow-backdrop, .workflow-drawer { bottom:var(--dock); }
 #battle-form .workflow-drawer { top:var(--view-top,0); height:calc(var(--view-height,100dvh) - var(--dock)); bottom:auto; }
-#battle-form .workflow-backdrop { left: 0; }
+.workflow-form .workflow-backdrop { left: 0; }
 #battle-form .drawer-close { width:44px; }
-#battle-form .workflow-drawer-foot { padding-bottom:10px; }
+.workflow-form .workflow-drawer-foot { padding-bottom:10px; }
 .ratio-sheet .primary { min-height:44px; }
-#battle-form .workflow-drawer-foot .workflow-pending { overflow-wrap:anywhere; }
+.workflow-form .workflow-drawer-foot .workflow-pending { overflow-wrap:anywhere; }
 #battle-workspace button, .ratio-sheet button, .discard-dialog button,
 #battle-workspace .workflow-editor :is(input:not([type=checkbox],[type=radio]),select),
 #battle-workspace summary, .ratio-sheet input { min-height:44px; }
@@ -201,23 +216,24 @@ body:has(dialog[open]) { overflow:hidden; }
 @media (max-width:760px) {
   :root { font-size:14px; --gutter:12px; --tabs-height:48px; --cta:60px; scrollbar-gutter:auto; -webkit-text-size-adjust:100%; }
   main.page { padding-top:10px; }
+  main.page:has(.tabbed-workspace:not([hidden])) { padding-top:0; margin-top:0; }
   .narrow-only { display:block; }
   .wide-only { display:none; }
-  #battle-workspace:not(.show-report) { padding-bottom:var(--cta); }
-  #battle-workspace:not(.show-report) #results,
-  #battle-workspace.show-report :is(.workflow-sidebar,.workflow-main) { display:none; }
+  .tabbed-workspace:not(.show-report) { padding-bottom:var(--cta); }
+  .tabbed-workspace:not(.show-report) .results,
+  .show-report :is(.workflow-sidebar,.workflow-main) { display:none; }
   #battle-workspace .workflow { display:block; }
   #battle-workspace .workflow-sidebar { margin-bottom:14px; }
   #battle-workspace .workflow-sidebar-head output { font-size:.76rem; }
   #battle-workspace .workflow-step { flex:1 1 auto; min-height:44px; }
   #battle-workspace .step-name { font-size:.79rem; }
   #battle-workspace .step-label small, #battle-workspace .workflow-state { font-size:.74rem; }
-  #battle-form .workflow-head { margin-bottom:12px; gap:6px; }
-  #battle-form .workflow-head h2 { display:none; }
-  #battle-form .workflow-head > button { flex:1; }
-  #battle-form .workflow-head .library-tools { gap:6px; }
-  #battle-form .workflow-head button { font-size:.82rem; min-height:44px; padding-inline:8px; }
-  #battle-form .library-tools { margin-left:0; }
+  .workflow-form .workflow-head { margin-bottom:12px; gap:6px; }
+  .workflow-form .workflow-head h2 { display:none; }
+  .workflow-form .workflow-head > button { flex:1; }
+  .workflow-form .workflow-head .library-tools { gap:6px; }
+  .workflow-form .workflow-head button { font-size:.82rem; min-height:44px; padding-inline:8px; }
+  #optimizer-form .workflow-head > button:first-of-type { flex-basis:100%; }
   #battle-form .conditions-head { padding-block:7px; }
   #battle-form .team-summary { padding:17px 13px 14px; }
   #battle-form .team-metrics strong { font-size:1.1rem; overflow-wrap:anywhere; }
@@ -226,21 +242,21 @@ body:has(dialog[open]) { overflow:hidden; }
   #battle-form .summary-stats :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
   #battle-form .team-summary > button { font-size:.9rem; min-height:38px; }
   .library-result-head { justify-content:space-between; }
-  #battle-form .workflow-footer { padding-top:4px; }
-  #battle-form .workflow-footer .workflow-actions { width:100%; }
-  #battle-form .workflow-footer button { width:100%; }
+  .workflow-form .workflow-footer { padding-top:4px; }
+  .workflow-form .workflow-footer .workflow-actions { width:100%; }
+  .workflow-form .workflow-footer button { width:100%; }
   .battle-action {
     position:fixed; z-index:7; left:0; bottom:var(--dock); width:100%;
     padding:8px var(--gutter); background:var(--paper); box-shadow:0 -1px var(--line);
   }
-  #battle-form #submit { min-height:calc(var(--cta) - 16px); padding:4px; }
-  #battle-form #submit:focus-visible { outline-offset:2px; }
+  .workflow-form .battle-action .primary { min-height:calc(var(--cta) - 16px); padding:4px; }
+  .workflow-form .battle-action .primary:focus-visible { outline-offset:2px; }
   #battle-form .workflow-drawer-head { padding:8px 14px; }
   #battle-form .workflow-drawer-head h2 { font-size:1.32rem; }
   #battle-form .workflow-drawer-body { padding:20px 14px; }
-  #battle-form .workflow-drawer-foot { flex-wrap:wrap; gap:6px; padding-inline:14px; }
-  #battle-form .workflow-drawer-foot button { min-height:42px; }
-  #battle-form .workflow-drawer-foot .workflow-pending { margin-right:auto; }
+  .workflow-form .workflow-drawer-foot { flex-wrap:wrap; gap:6px; padding-inline:14px; }
+  .workflow-form .workflow-drawer-foot button { min-height:42px; }
+  .workflow-form .workflow-drawer-foot .workflow-pending { margin-right:auto; }
   #battle-form .workflow-editor label { font-size:.8rem; }
   #battle-form .workflow-editor :is(input:not([type=checkbox],[type=radio]),select) { min-height:36px; font-size:.96rem; }
   #battle-form .workflow-editor select { height:2.4rem; }
@@ -249,9 +265,9 @@ body:has(dialog[open]) { overflow:hidden; }
   #battle-form .hero-side { margin-bottom:14px; }
   #battle-form .workflow-editor .unit { min-width:0; }
   .wins strong { font-size:1.85rem; }
-  #battle-form .workflow-drawer-foot:has(button[hidden]) { display:none; }
+  .workflow-form .workflow-drawer-foot:has(button[hidden]) { display:none; }
   #battle-form .mail-mode-buttons button { padding-inline:4px; }
-  #results { margin:0; padding:6px 0; border:none; }
+  .show-report .results { margin:0; padding:6px 0; border:none; }
   #results-title { font-size:1.25rem; }
   #result-trials { overflow-wrap:anywhere; }
   #result-sides .result-side:not(.selected-side),
@@ -269,21 +285,24 @@ body:has(dialog[open]) { overflow:hidden; }
   .mail-routes table { table-layout:fixed; }
   .mail-routes :is(th,td) { padding:5px 2px; white-space:normal; overflow-wrap:anywhere; }
   .mail-routes th:first-child { width:25%; }
-  #battle-form .mail-routes input[type=number] { min-width:0; padding-inline:2px; }
+  .workflow-form .mail-routes input[type=number] { min-width:0; padding-inline:2px; }
   .mail-routes .stat-direction label { min-height:44px; }
   .mail-routes .stat-preview-actions label { flex-wrap:wrap; }
 }
 @media (min-width:761px) {
-  :root:not([data-native]) .battle-tabs { display:none; }
-  [data-native] #battle-workspace.show-report :is(.workflow-sidebar,.workflow-main),
-  [data-native] #battle-workspace:not(.show-report) #results { display:none; }
+  :root:not([data-native]) { --switcher-height:0px; }
+  :root:not([data-native]) .page-switcher { display:none; }
+  [data-native] main.page:has(.tabbed-workspace:not([hidden])) { padding-top:0; }
+  [data-native] .tabbed-workspace .workflow-sidebar { top:var(--switcher-height); }
+  [data-native] .show-report :is(.workflow-sidebar,.workflow-main),
+  [data-native] .tabbed-workspace:not(.show-report) .results { display:none; }
   [data-native] .show-report .workflow { display:block; }
-  [data-native] .show-report #results { margin-top:0; }
+  [data-native] .show-report .results { margin-top:0; }
   #battle-workspace .result-win { display:none; }
 }
 @media (max-height:480px) {
   .ratio-sheet[open] { height:var(--view-height,100dvh); border-radius:0; }
-  .ratio-sheet header, #battle-form .workflow-drawer-head, #battle-form .workflow-drawer-foot { padding-block:2px; }
+  .ratio-sheet header, #battle-form .workflow-drawer-head, .workflow-form .workflow-drawer-foot { padding-block:2px; }
   .ratio-sheet footer { padding-block:4px; }
 }
 .mail-routes .stat-group { background:var(--surface-high); }

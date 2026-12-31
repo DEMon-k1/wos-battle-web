@@ -306,6 +306,12 @@ body:has([role=tabpanel]:not([hidden]) .workflow-drawer:not([hidden])) { overflo
 .results > .panel-title { background: transparent; color: var(--ink); margin: 0 0 12px; padding: 0; border: 0; }
 #result-trials { margin-bottom: 12px; }
 .opt-compare > div { border-radius: var(--radius); }
+.opt-battle-stats { margin-top: 16px; table-layout: fixed; }
+.opt-battle-stats :is(th,td) { padding: 7px 4px; white-space: normal; overflow-wrap: anywhere; }
+.opt-battle-stats tbody th { text-align: left; font-weight: 500; }
+.opt-battle-stats tbody tr:nth-child(4n+5) { border-top: 2px solid var(--line); }
+.opt-battle-stats .is-higher { color: #14683f; font-weight: 650; }
+.opt-battle-stats .is-lower { color: #b02d43; font-weight: 650; }
 .opt-result-tabs { margin-bottom: 10px; }
 .opt-result-tabs button {
   box-shadow: none;
@@ -352,15 +358,14 @@ body:has([role=tabpanel]:not([hidden]) .workflow-drawer:not([hidden])) { overflo
   .workflow-step { flex: 1 0 auto; width: auto; min-height: 38px; margin: 0; gap: 6px; padding: 4px 6px; }
   .step-name { font-size: .76rem; }
   .workflow-sidebar progress { margin-bottom: 7px; }
-  /* Keep the six shortcuts reachable while reading the teams and rankings. */
-  html:has(#optimizer-workspace:not([hidden])) {
+  /* Keep all six shortcuts reachable while reviewing conditions. */
+  html:has(#optimizer-workspace:not([hidden],.show-report)) {
     --search-progress: max(88px, 6.3rem);
-    scroll-padding-top: var(--search-progress);
   }
   #optimizer-workspace .workflow { display: block; }
   #optimizer-workspace .workflow-sidebar {
     position: sticky;
-    top: 0;
+    top: var(--switcher-height);
     z-index: 5;
     min-height: var(--search-progress);
     margin-bottom: 14px;

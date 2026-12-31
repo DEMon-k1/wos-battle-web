@@ -19,10 +19,6 @@ main.page {
 .ratio-sheet[open] { top: max(var(--safe-top), var(--view-top, 0px)); }
 
 @media (max-width: 760px) {
-  html:has(#optimizer-workspace:not([hidden])) {
-    scroll-padding-top: calc(var(--search-progress) + var(--safe-top));
-  }
-  #optimizer-workspace .workflow-sidebar { top: var(--safe-top); }
   .battle-action {
     padding-left: max(var(--gutter), var(--safe-left));
     padding-right: max(var(--gutter), var(--safe-right));

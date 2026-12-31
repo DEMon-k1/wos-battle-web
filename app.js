@@ -1600,6 +1600,12 @@ var Search = class {
     const finalGroups = groupsOf(views).map((group) => group.slice(0, 5));
     const keys = new Set(finalGroups.map((group) => groupKey(group[0])));
     this.groups = [...finalGroups, ...perGroup.filter((group) => !keys.has(groupKey(group[0]))).map((group) => group.slice().sort(this.compare).map((row) => this.rowView(row, row)))];
+    const { own } = this.context;
+    for (const group of this.groups) {
+      const input = this.cache.get(groupKey(group[0]));
+      const battleBonuses = [own, 1 - own].map((side) => input[sides[side]].map((unit) => unit.bonuses));
+      group[0] = { ...group[0], battleBonuses };
+    }
     this.snapshot("\u63A2\u7D22\u5B8C\u4E86");
   }
   map(key) {
@@ -2241,7 +2247,42 @@ function scrollToResults(panel) {
     behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
   });
 }
-function workflow(form2, inputs, { title, steps, read, editor, render: render2, start, mainAction, guided = false, onRefresh }) {
+function setupPages(workspace, results2, navigate) {
+  const pages = workspace.querySelectorAll(".battle-tabs button");
+  const [inputTab, resultTab] = pages;
+  function showPage(report) {
+    resultTab.disabled = results2.hidden;
+    workspace.classList.toggle("show-report", report);
+    const current = report ? resultTab : inputTab;
+    for (const tab of pages) {
+      tab.setAttribute("aria-selected", tab === current);
+      tab.tabIndex = tab === current ? 0 : -1;
+    }
+    if (report) return scrollToResults(results2);
+    delete results2.dataset.scrollPending;
+    if (!workspace.hidden) {
+      inputTab.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }
+  pages.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      if (tab.getAttribute("aria-selected") === "true") return;
+      const change = () => showPage(tab === resultTab);
+      if (tab === resultTab) navigate(tab.textContent, change);
+      else change();
+    });
+    tab.addEventListener("keydown", (event) => {
+      const other = tab === inputTab ? resultTab : inputTab;
+      const next = { ArrowLeft: other, ArrowRight: other, Home: inputTab, End: resultTab }[event.key];
+      if (!next) return;
+      event.preventDefault();
+      next.click();
+    });
+  });
+  return showPage;
+}
+function workflow(form2, inputs, { title, steps, read, editor, render: render2, start, mainAction, busyLabel, onRefresh }) {
   const confirmed = /* @__PURE__ */ new Map();
   const frame = element("div", "", "workflow");
   const content = element("div", "", "workflow-content");
@@ -2263,19 +2304,12 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
   if (mainAction) top.append(mainAction);
   const summary = element("div", "", "workflow-summary");
   const footer = element("div", "", "workflow-footer");
-  const warning = element("p", "", "workflow-pending");
-  warning.setAttribute("role", "status");
-  if (start.id) {
-    warning.id = start.id + "-pending";
-    start.setAttribute("aria-describedby", warning.id);
-  }
   const actions = element("div", "", "workflow-actions");
-  if (guided) {
-    const dock = element("div", "", "battle-action");
-    dock.append(start);
-    actions.append(dock);
-  } else actions.append(start);
-  footer.append(warning, actions);
+  const dock = element("div", "", "battle-action");
+  const startLabel = start.textContent;
+  dock.append(start);
+  actions.append(dock);
+  footer.append(actions);
   const feedback = element("div", "", "workflow-feedback");
   main.append(top, summary, footer, feedback);
   const backdrop = element("div", "", "workflow-backdrop");
@@ -2312,14 +2346,11 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
   const mobile = matchMedia("(max-width: 760px)");
   let baseline, nextStep, guiding = false;
   let exitDraft;
-  if (guided) {
-    form2.noValidate = true;
-    start.addEventListener("click", (event) => {
-      if (!nextStep) return;
-      event.preventDefault();
-      open(nextStep.id, start, true, { guide: true });
-    });
-  }
+  start.addEventListener("click", (event) => {
+    if (!nextStep) return;
+    event.preventDefault();
+    open(nextStep.id, start, true, { guide: true });
+  });
   const editable = steps.filter((step) => step.value);
   const byId = new Map(steps.map((step) => [step.id, step]));
   const controls = /* @__PURE__ */ new Map();
@@ -2373,11 +2404,11 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
   }
   function state(step, input) {
     if (!confirmed.has(step.id)) return "review";
-    return confirmed.get(step.id).key === snapshot(step.value(input)) ? "confirmed" : "review";
+    return confirmed.get(step.id) === snapshot(step.value(input)) ? "confirmed" : "review";
   }
   function capture(step, input) {
     const value = step.value(input);
-    confirmed.set(step.id, { key: snapshot(value), value: structuredClone(value) });
+    confirmed.set(step.id, snapshot(value));
   }
   function review(ids) {
     ids.forEach((id) => confirmed.delete(id));
@@ -2400,15 +2431,11 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
     bar.value = done;
     progress.textContent = done + " / " + editable.length + " \u78BA\u8A8D\u6E08\u307F";
     nextStep = waiting[0];
-    if (guided) {
-      start.textContent = busy ? format(input.trials) + "\u6226\u3092\u8A66\u7B97\u4E2D\u2026" : nextStep ? nextStep.label + "\u3092\u78BA\u8A8D" : "\u8A66\u7B97\u3059\u308B";
-    }
-    start.disabled = busy || !guided && !ready;
-    warning.hidden = ready;
-    warning.textContent = ready ? "" : "\u78BA\u8A8D\u304C\u5FC5\u8981\u306A\u8A2D\u5B9A\u304C\u3042\u308A\u307E\u3059\uFF08" + waiting.map((step) => step.label).join("\u3001") + "\uFF09\u3002";
+    start.textContent = busy ? busyLabel(input) : nextStep ? nextStep.label + "\u3092\u78BA\u8A8D" : startLabel;
+    start.disabled = busy;
     render2(summary, {
       value(id) {
-        return guided ? byId.get(id).value(input) : confirmed.get(id)?.value ?? byId.get(id).value(input);
+        return byId.get(id).value(input);
       },
       state(id) {
         return state(byId.get(id), input);
@@ -2419,12 +2446,12 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
   }
   function setInert() {
     main.inert = results2.inert = Boolean(active2);
-    sidebar.inert = Boolean(active2 && (guided || mobile.matches));
+    sidebar.inert = Boolean(active2);
     const tabs = form2.closest("[role=tabpanel]").querySelector(".battle-tabs");
     if (tabs) tabs.inert = Boolean(active2);
   }
   function open(id, anchor = controls.get(id)?.button, focus = true, options4 = {}) {
-    if (active2 && guided && id !== active2.id) {
+    if (active2 && id !== active2.id) {
       if (exitDraft) return dismiss();
       return leave(() => show(id, anchor, focus, options4), id);
     }
@@ -2439,7 +2466,7 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
     guiding = Boolean(options4.guide);
     exitDraft = options4.exit;
     baseline = step.save?.();
-    if (guided) confirm.textContent = step.label + "\u3092\u78BA\u5B9A";
+    confirm.textContent = step.label + "\u3092\u78BA\u5B9A";
     step.enter?.(options4, (other) => state(byId.get(other), read()));
     drawer.dataset.step = step.id;
     drawerTitle.textContent = step.label;
@@ -2459,11 +2486,8 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
       );
     }
     if (focus) drawerTitle.focus({ preventScroll: true });
-    if (!guided) refresh();
-    else {
-      for (const [key, item] of controls) item.button.setAttribute("aria-expanded", key === id);
-      if (options4.field) focusField(options4.field);
-    }
+    for (const [key, item] of controls) item.button.setAttribute("aria-expanded", key === id);
+    if (options4.field) focusField(options4.field);
   }
   function leave(proceed, destination) {
     if (!active2?.save) return proceed();
@@ -2518,12 +2542,11 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
     if (destination) return show(destination, origin, true, {});
     const after = editable.indexOf(active2) + 1;
     const next = [...editable.slice(after), ...editable.slice(0, after)].find((step) => state(step, input) !== "confirmed");
-    if (next && (!guided || guiding)) show(next.id, guided ? start : controls.get(next.id).button, true, { guide: true });
+    if (next && guiding) show(next.id, start, true, { guide: true });
     else finish({ committed: true });
   }
   function changed() {
     validation.textContent = "";
-    if (!guided) refresh();
   }
   function setBusy(value) {
     busy = value;
@@ -2546,9 +2569,6 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
   form2.addEventListener("input", () => queueMicrotask(changed));
   form2.addEventListener("change", () => queueMicrotask(changed));
   backdrop.addEventListener("click", () => dismiss());
-  mobile.addEventListener("change", () => {
-    if (active2) setInert();
-  });
   document.addEventListener("keydown", (event) => {
     if (!active2 || form2.closest("[hidden]") || document.querySelector("dialog[open]")) return;
     if (event.key === "Escape" && !event.defaultPrevented) {
@@ -2556,24 +2576,23 @@ function workflow(form2, inputs, { title, steps, read, editor, render: render2, 
       dismiss();
     }
   });
-  if (guided) {
-    swipeDown(drawerHeader, dismiss);
-    let touch;
-    drawer.addEventListener("touchstart", (event) => {
-      const { clientX, clientY } = event.touches[0];
-      touch = clientX < 24 && event.touches.length === 1 ? [clientX, clientY] : null;
-    }, { passive: true });
-    drawer.addEventListener("touchend", (event) => {
-      const { clientX, clientY } = event.changedTouches[0];
-      if (touch && clientX - touch[0] > 80 && Math.abs(clientY - touch[1]) < 50) dismiss();
-      touch = null;
-    });
-  }
+  swipeDown(drawerHeader, dismiss);
+  let touch;
+  drawer.addEventListener("touchstart", (event) => {
+    const { clientX, clientY } = event.touches[0];
+    touch = clientX < 24 && event.touches.length === 1 ? [clientX, clientY] : null;
+  }, { passive: true });
+  drawer.addEventListener("touchend", (event) => {
+    const { clientX, clientY } = event.changedTouches[0];
+    if (touch && clientX - touch[0] > 80 && Math.abs(clientY - touch[1]) < 50) dismiss();
+    touch = null;
+  });
   refresh();
   completed();
   return {
     navigate,
     completed,
+    showPage: setupPages(frame.parentElement, results2, navigate),
     get editing() {
       return Boolean(active2);
     },
@@ -3357,7 +3376,7 @@ function heading(row, text, scope) {
   th.scope = scope;
   row.append(th);
 }
-function connectStatImport(apply, prefix = "", { target: target2, column, onChange, current } = {}) {
+function connectStatImport(apply, prefix = "", { target: target2, column, onChange, current, names = ["\u653B\u6483\u5074", "\u9632\u885B\u5074"] } = {}) {
   const select5 = (id) => document.getElementById(prefix + id);
   const picker = select5("stat-image");
   const preview = select5("stat-preview");
@@ -3465,12 +3484,11 @@ function connectStatImport(apply, prefix = "", { target: target2, column, onChan
     }
     const ready = read() !== null;
     const count2 = columns.length * entries.length;
-    const sideNames3 = swap.checked ? ["\u9632\u885B\u5074", "\u653B\u6483\u5074"] : ["\u653B\u6483\u5074", "\u9632\u885B\u5074"];
+    const sideNames3 = swap.checked ? [names[1], names[0]] : names;
     const mappings = columns.map((column2) => `${column2 === 0 ? "\u5DE6\u5217" : "\u53F3\u5217"}\u3092${sideNames3[column2]}`);
     if (current && fields.length) {
       const original = current();
       const targets = [0, 1].map((col) => target2 ?? (swap.checked ? 1 - col : col));
-      const names = ["\u653B\u6483\u5074", "\u9632\u885B\u5074"];
       for (const col of [0, 1]) {
         const selected = columns.includes(col);
         const side = targets[col];
@@ -3543,20 +3561,26 @@ function connectStatImport(apply, prefix = "", { target: target2, column, onChan
 
 // ../production/frontend/stat-workflow.js
 function mailMarkup(prefix, title) {
-  const template = document.getElementById("stat-import");
-  const panel = template.cloneNode(true);
+  const template = document.getElementById("stat-import-template");
+  const panel = template.content.firstElementChild.cloneNode(true);
   for (const node3 of [panel, ...panel.querySelectorAll("[id]")]) node3.id = prefix + node3.id;
   for (const node3 of panel.querySelectorAll("[name]")) node3.name = prefix + node3.name;
   panel.querySelector("summary").textContent = title;
   return panel;
 }
-function makeBattleMail(apply, goToArmy, current) {
-  const single = document.getElementById("stat-import");
-  const dual = ["\u653B\u6483\u5074\u306E\u753B\u50CF", "\u9632\u885B\u5074\u306E\u753B\u50CF"].map((title, index) => mailMarkup("dual-" + index + "-", title));
+function makeBattleMail(apply, goToArmy, current, { prefix = "", names = ["\u653B\u6483\u5074", "\u9632\u885B\u5074"] } = {}) {
+  const single = mailMarkup(prefix, "\u753B\u50CF\u304B\u3089\u8FFD\u52A0\u30B9\u30C6\u30FC\u30BF\u30B9\u3092\u5165\u529B");
+  const direction = single.querySelector(".stat-direction");
+  direction.querySelector("legend").textContent = names.join("\u30FB") + "\u306E\u5272\u308A\u5F53\u3066";
+  direction.querySelectorAll("label").forEach((label3, i) => {
+    label3.append(" \u5DE6\u304C" + names[i] + "\u3001\u53F3\u304C" + names[1 - i]);
+  });
+  const dualPrefix = (index) => prefix + "dual-" + index + "-";
+  const dual = names.map((name, index) => mailMarkup(dualPrefix(index), name + "\u306E\u753B\u50CF"));
   const manual = element("section", "", "mail-input-route");
-  manual.append(element("p", "\u753B\u50CF\u3092\u4F7F\u308F\u305A\u3001\u653B\u6483\u5074\u3068\u9632\u885B\u5074\u306E\u6570\u5024\u3092\u5165\u529B\u3057\u307E\u3059\u3002", "note"));
+  manual.append(element("p", "\u753B\u50CF\u3092\u4F7F\u308F\u305A\u3001" + names.join("\u3068") + "\u306E\u6570\u5024\u3092\u5165\u529B\u3057\u307E\u3059\u3002", "note"));
   const links = element("div", "", "workflow-actions");
-  ["\u653B\u6483\u5074", "\u9632\u885B\u5074"].forEach((title, index) => {
+  names.forEach((title, index) => {
     links.append(action(title + "\u306E\u5165\u529B\u6B04\u3092\u958B\u304F", () => goToArmy(index)));
   });
   manual.append(links);
@@ -3569,7 +3593,7 @@ function makeBattleMail(apply, goToArmy, current) {
     const picker = panel.querySelector("input[type=file]").closest("label");
     const column = panel.querySelector("select").closest("label");
     column.className = "mail-source-column";
-    column.querySelector("select").setAttribute("aria-label", (i === 0 ? "\u653B\u6483\u5074" : "\u9632\u885B\u5074") + "\u306B\u4F7F\u3046\u5217");
+    column.querySelector("select").setAttribute("aria-label", names[i] + "\u306B\u4F7F\u3046\u5217");
     picker.after(column);
   });
   one.append(element("p", "1\u679A\u306E\u6226\u95D8\u30E1\u30FC\u30EB\u3092\u9078\u3073\u3001\u5DE6\u53F3\u306E\u5217\u3092\u4E21\u8ECD\u306B\u5272\u308A\u5F53\u3066\u307E\u3059\u3002", "note"), single);
@@ -3608,11 +3632,11 @@ function makeBattleMail(apply, goToArmy, current) {
       [singleReader, ...readers].forEach((reader) => reader.refresh());
     },
     connect() {
-      singleReader = connectStatImport(apply, "", { current });
+      singleReader = connectStatImport(apply, prefix, { current, names });
       dual.forEach((_, index) => readers.push(connectStatImport(
         null,
-        "dual-" + index + "-",
-        { target: index, onChange: update, current }
+        dualPrefix(index),
+        { target: index, onChange: update, current, names }
       )));
       update();
     }
@@ -3818,7 +3842,7 @@ function makeControls(container, options4, edit) {
     source2.required = true;
     const sourceLabel = label("\u5165\u529B\u30B9\u30C6\u30FC\u30BF\u30B9\u306E\u9060\u5F81\u5C02\u7528\u30B9\u30AD\u30EB\u88DC\u6B63", source2);
     const note = node2("p", "\u5165\u529B\uFF05\u306B\u306F\u3001\u9078\u3093\u3060\u661F\u30FB\u5C02\u7528\u88C5\u5099\u30EC\u30D9\u30EB\u306E\u82F1\u96C4\u672C\u4F53\u3068\u88C5\u5099\u672C\u4F53\u304C\u542B\u307E\u308C\u308B\u524D\u63D0\u3067\u3059\u3002", "note");
-    const enemyNote = node2("p", "\u5358\u9A0E\u6226\u306E\u30E1\u30FC\u30EB\u3092\u4F7F\u3046\u5834\u5408\u3082\u3001\u88C5\u5099\u672C\u4F53\u306E\u6BBA\u50B7\u30FBHP\u3068\u9060\u5F81\u5C02\u7528\u30B9\u30AD\u30EB\u3092\u533A\u5225\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u9060\u5F81\u5C02\u7528\u30B9\u30AD\u30EB\u306F\u6226\u95D8\u5F62\u5F0F\u3068\u5F79\u5272\u306B\u5FDC\u3058\u3066\u6271\u3044\u307E\u3059\u3002", "note");
+    const sourceNote = node2("p", "\u5358\u9A0E\u6226\u306E\u30E1\u30FC\u30EB\u3092\u4F7F\u3046\u5834\u5408\u3082\u3001\u88C5\u5099\u672C\u4F53\u306E\u6BBA\u50B7\u30FBHP\u3068\u9060\u5F81\u5C02\u7528\u30B9\u30AD\u30EB\u3092\u533A\u5225\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u9060\u5F81\u5C02\u7528\u30B9\u30AD\u30EB\u306F\u6226\u95D8\u5F62\u5F0F\u3068\u5F79\u5272\u306B\u5FDC\u3058\u3066\u6271\u3044\u307E\u3059\u3002", "note");
     const joiners4 = Array.from({ length: 4 }, () => select3([["", "\u306A\u3057"], ...pool.joiners.map((hero) => [hero.id, hero.name])]));
     const joinPicks = node2("div", "", "opt-mini");
     joiners4.forEach((field, j) => {
@@ -3835,8 +3859,7 @@ function makeControls(container, options4, edit) {
     units.open = true;
     box.append(title);
     if (i === 1) box.append(presetLabel);
-    box.append(picks, note, joinPanel, units, sourceLabel);
-    if (i === 1) box.append(enemyNote);
+    box.append(picks, note, joinPanel, units, sourceLabel, sourceNote);
     teams.append(box);
     const army = makeArmy(key, name.textContent, options4.profiles, options4.defaults[sides2[i]], edit, {
       prefix: "opt-",
@@ -3855,7 +3878,6 @@ function makeControls(container, options4, edit) {
       units,
       preset,
       source: source2,
-      sourceLabel,
       note,
       growth: /* @__PURE__ */ new Map(),
       baseSource: "included"
@@ -3989,7 +4011,6 @@ function makeControls(container, options4, edit) {
       });
       list4.querySelector("summary").textContent = `\u5019\u88DC\u3092\u9078\u629E\uFF08${checked}\u4EBA\uFF09`;
     });
-    player.sourceLabel.hidden = ![...originals, ...candidateIds2].some((id) => isRallyWeapon(byId.get(id), own.value, mode.value) && byId.get(id).weapon.stat !== null);
     for (const [i, army] of armies2.entries()) {
       const ids = army.originals.map((field) => field.value);
       if (!i) ids.push(...candidateIds2);
@@ -3997,7 +4018,6 @@ function makeControls(container, options4, edit) {
         army.note.textContent += " \u30A2\u30ED\u30F3\u30BE\u306E\u300C\u929B\u5F37\u5316\u300D\u306F\u96C6\u7D50\u6642\u306E\u4E0E\u30C0\u30E1\u30FC\u30B8\u306B\u5225\u9014\u9069\u7528\u3057\u307E\u3059\u3002";
       }
     }
-    player.source.disabled = player.sourceLabel.hidden;
     joinSection.hidden = mode.value !== "rally";
     joinList.hidden = joinScope.value !== "search";
   }
@@ -4036,23 +4056,29 @@ function makeControls(container, options4, edit) {
     joinList.open = joinScope.value === "search";
     redraw();
   });
-  const mails = armies2.map((army, index) => {
-    const mail = makeSideMail(`opt-${index}-`, "\u6226\u95D8\u30E1\u30FC\u30EB\u306E\u753B\u50CF\u304B\u3089\u53D6\u308A\u8FBC\u3080", (bonuses) => {
-      army.army.setBonuses(bonuses);
-      army.city.resetInput();
-      armies2[1 - index].city.resetInput(true);
-      army.baseSource = "included";
-      army.source.value = "separate";
-      army.units.open = true;
-      redraw();
-      edit();
-    }, index === 0 ? "left" : "right");
+  function applyBonuses(index, bonuses) {
+    const army = armies2[index];
+    army.army.setBonuses(bonuses);
+    army.city.resetInput();
+    armies2[1 - index].city.resetInput(true);
+    army.baseSource = "included";
+    army.source.value = "separate";
+    army.units.open = true;
+    redraw();
+    edit();
+  }
+  armies2.forEach((army, index) => {
+    const mail = makeSideMail(
+      `opt-${index}-`,
+      "\u6226\u95D8\u30E1\u30FC\u30EB\u306E\u753B\u50CF\u304B\u3089\u53D6\u308A\u8FBC\u3080",
+      (bonuses) => applyBonuses(index, bonuses),
+      index === 0 ? "left" : "right"
+    );
     army.units.after(mail.panel);
     mail.connect();
-    return mail;
   });
   form2.addEventListener("input", (event) => {
-    if (!mails.some((mail) => mail.panel.contains(event.target))) edit();
+    if (!event.target.closest('details[id$="stat-import"]')) edit();
   });
   form2.addEventListener("invalid", (event) => {
     for (let parent = event.target.parentElement; parent && parent !== form2; parent = parent.parentElement) {
@@ -4205,7 +4231,7 @@ function makeControls(container, options4, edit) {
   });
   scope.remove();
   tools.remove();
-  return { form: form2, inputs, actions, read, write, editor, restore, parts: { settings: settings2, runSettings, armies: armies2, buffs, scope } };
+  return { form: form2, inputs, actions, read, write, editor, restore, applyBonuses, parts: { settings: settings2, runSettings, armies: armies2, buffs, scope } };
 }
 
 // ../production/frontend/ratio-map.js
@@ -4351,6 +4377,35 @@ var bonus = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 2 });
 var scoreFormat = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 4 });
 var winRankingNote = "\u52DD\u7387\u3092\u540C\u7B49\u3068\u5224\u5B9A\u3057\u305F\u5019\u88DC\u306F\u3001\u81EA\u8ECD\u3068\u6575\u306E\u5E73\u5747\u6B8B\u5B58\u5175\u6570\u306E\u5DEE\u304C\u5927\u304D\u3044\u9806\u306B\u4E26\u3073\u307E\u3059\u3002\u5DEE\u304C\u540C\u3058\u5834\u5408\u306F\u81EA\u8ECD\u306E\u5E73\u5747\u640D\u5931\u304C\u5C11\u306A\u3044\u9806\u3067\u3059\u3002";
 var defenseRankingNote = "\u7DCF\u5408\u30B9\u30B3\u30A2\u306F\u5E73\u5747\u6483\u7834\u56DE\u6570\u3068\u6B8B\u5B58\u8A55\u4FA1\u306E\u5408\u8A08\u3067\u3059\u3002\u540C\u70B9\u306E\u5834\u5408\u306F\u5E73\u5747\u6483\u7834\u56DE\u6570\u304C\u591A\u3044\u9806\u3067\u3059\u3002";
+function battleStats(first, archive) {
+  let { battleBonuses } = first;
+  if (!battleBonuses) {
+    const saved = archive?.details[first.key];
+    if (!saved) return node2("p", "\u3053\u306E\u7D44\u306E\u6226\u95D8\u6642\u306E\u8FFD\u52A0\u30B9\u30C6\u30FC\u30BF\u30B9\u306F\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002", "note");
+    const own = saved.applied.own === "defense" ? 1 : 0;
+    battleBonuses = [own, 1 - own].map((side) => saved.breakdown[side].after.map((unit) => unit.bonuses));
+  }
+  const [self, enemy] = battleBonuses;
+  const element2 = table(["\u5175\u7A2E\u30FB\u9805\u76EE", "\u81EA\u8ECD", "\u4EEE\u60F3\u6575"], "opt-battle-stats");
+  element2.createCaption().textContent = "\u6226\u95D8\u6642\u306E\u8FFD\u52A0\u30B9\u30C6\u30FC\u30BF\u30B9";
+  self.forEach((unit, type) => unit.forEach((value, index) => {
+    const row = element2.tBodies[0].insertRow();
+    const heading2 = node2("th", troopNames2[type] + " " + stats[index]);
+    heading2.scope = "row";
+    row.append(heading2);
+    const opponent = enemy[type][index];
+    const cells = [value, opponent].map((number3) => {
+      const cell = row.insertCell();
+      cell.textContent = bonus.format(number3) + "%";
+      return cell;
+    });
+    if (cells[0].textContent === cells[1].textContent) return;
+    const higher = value > opponent ? 0 : 1;
+    cells[higher].className = "is-higher";
+    cells[1 - higher].className = "is-lower";
+  }));
+  return element2;
+}
 function makeResults(container, options4, helpers) {
   const { request: request3, apply, renderBattle, onError, fillMap, archive } = helpers;
   const hasDetail = (key) => !archive || Object.hasOwn(archive.details, key);
@@ -4486,6 +4541,7 @@ function makeResults(container, options4, helpers) {
       const wrap = node2("div", "", "table-scroll");
       wrap.append(rowsTable(rows));
       const section = disclosure(heroNames(rows[0]) + (rows[0].stage === "final" ? "" : "\uFF08\u4E88\u9078\u306E\u307F\uFF09"), wrap);
+      section.append(battleStats(rows[0], archive));
       section.open = i === 0;
       groupContent.append(section);
     });
@@ -4702,7 +4758,7 @@ function buffText(city) {
   const describe2 = (values) => values.map((value, index) => value ? names[index] + " " + value + "%" : "").filter(Boolean).join("\u3001") || "\u306A\u3057";
   return describe2(input) + " \u2192 " + describe2(trial.map((value, i) => value === "same" ? input[i] : value));
 }
-function setupOptimizerWorkflow(controls, options4, { start, preview, onBasePreview }) {
+function setupOptimizerWorkflow(controls, options4, { start, preview, copyHere, onBasePreview }) {
   const { form: form2, inputs, parts, read } = controls;
   const names = new Map([...options4.heroes, ...options4.joiners].map((hero) => [hero.id, hero.name]));
   const armyValues = (input, own) => {
@@ -4710,9 +4766,28 @@ function setupOptimizerWorkflow(controls, options4, { start, preview, onBasePrev
     const { city, heroes: heroes4, ...army } = input[role2];
     return { ...army, heroes: heroes4.filter((hero) => army.original.includes(hero.id)), role: role2, mode: input.mode };
   };
+  let flow;
+  const sides5 = ["own", "enemy"];
+  const mailButton = action("\u8FFD\u52A0\u30B9\u30C6\u30FC\u30BF\u30B9\u306E\u5165\u529B\u65B9\u6CD5", () => flow.open("mail", mailButton));
+  function editStat(index) {
+    const field = parts.armies[index].box.querySelector(".bonus");
+    flow.open(sides5[index], mailButton, true, { field });
+  }
+  const mail = makeBattleMail(
+    (values) => {
+      values.forEach((bonuses, index) => {
+        if (bonuses) controls.applyBonuses(index, bonuses);
+      });
+      flow.review(sides5.filter((_, index) => values[index]));
+      editStat(values.findIndex(Boolean));
+    },
+    editStat,
+    () => parts.armies.map(({ army }) => army.read().flatMap((unit) => unit.bonuses)),
+    { prefix: "opt-mail-", names: ["\u81EA\u8ECD", "\u4EEE\u60F3\u6575"] }
+  );
   const steps = [
     { id: "mode", label: "\u6226\u95D8\u5F62\u5F0F", nodes: [parts.settings], value: (input) => [input.mode, input.own, input.maxRallies] },
-    ...["own", "enemy"].map((side, index) => ({
+    ...sides5.map((side, index) => ({
       id: side,
       label: index === 0 ? "\u81EA\u8ECD" : "\u4EEE\u60F3\u6575",
       nodes: [parts.armies[index].box],
@@ -4731,13 +4806,13 @@ function setupOptimizerWorkflow(controls, options4, { start, preview, onBasePrev
         return "";
       }
     },
-    { id: "trials", label: "\u8A66\u884C\u8A2D\u5B9A", nodes: [parts.runSettings], value: (input) => [input.quality, input.seed] }
+    { id: "trials", label: "\u8A66\u884C\u8A2D\u5B9A", nodes: [parts.runSettings], value: (input) => [input.quality, input.seed] },
+    { id: "mail", label: "\u8FFD\u52A0\u30B9\u30C6\u30FC\u30BF\u30B9\u306E\u5165\u529B\u65B9\u6CD5", nodes: [mail.section], shortcut: true, enter: mail.refresh }
   ];
   let baselineKey;
   let baseline;
   let failure = "";
   let controller;
-  let flow;
   const baselinePanel = element("section", "", "base-summary");
   function requestBase(current) {
     if (["mode", "own", "buff"].some((step) => current.state(step) !== "confirmed")) {
@@ -4815,6 +4890,8 @@ function setupOptimizerWorkflow(controls, options4, { start, preview, onBasePrev
     read,
     editor: controls.editor,
     start,
+    mainAction: copyHere,
+    busyLabel: () => "\u63A2\u7D22\u4E2D\u2026",
     render(summary, current) {
       const panel = element("section", "", "conditions");
       const [mode, own, maxRallies] = current.value("mode");
@@ -4830,7 +4907,7 @@ function setupOptimizerWorkflow(controls, options4, { start, preview, onBasePrev
         const army = current.value(id);
         const extra = [["\u30D0\u30D5\u4F7F\u7528", buffText(current.value("buff")[index])]];
         if (!index) extra.push(["\u63A2\u7D22\u7BC4\u56F2", scopeText]);
-        else if (mode === "rally" || army.skillSource === "included") {
+        if (mode === "rally" || army.skillSource === "included") {
           extra.push(["4\u5C5E\u6027\u306E\u5C02\u7528\u30B9\u30AD\u30EB\u88DC\u6B63", army.skillSource === "included" ? "\u53CD\u6620\u6E08\u307F" : "\u5225\u8A08\u7B97"]);
         }
         teams.append(teamCard(index ? "\u4EEE\u60F3\u6575" : "\u81EA\u8ECD", army.role === "attack" ? "\u653B\u6483\u5074" : "\u9632\u885B\u5074", {
@@ -4850,6 +4927,8 @@ function setupOptimizerWorkflow(controls, options4, { start, preview, onBasePrev
       summary.replaceChildren(panel);
     }
   });
+  mail.connect();
+  flow.setMainAction(mailButton);
   return flow;
 }
 
@@ -4909,7 +4988,6 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
   });
   let job;
   let run;
-  let pendingScroll;
   let carried;
   let busy = false;
   let poll;
@@ -4954,11 +5032,13 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
       }
     }
   });
+  results2.root.id = "optimizer-results";
   function transfer() {
     if (busy) return;
     if (battleFlow2.editing || settings2.editing) {
       return library2.notify("\u7DE8\u96C6\u4E2D\u306E\u6761\u4EF6\u3092\u78BA\u5B9A\u3059\u308B\u304B\u9589\u3058\u3066\u304B\u3089\u5F15\u304D\u7D99\u3044\u3067\u304F\u3060\u3055\u3044\u3002");
     }
+    settings2.showPage(false);
     const input = readSimulation();
     const same = carried && ["mode", "attack", "defense", "attackHeroes", "defenseHeroes"].every((key) => JSON.stringify(input[key]) === JSON.stringify(carried.simulation[key]));
     if (["attackHeroes", "defenseHeroes"].some((key) => input[key].joiners.length > 4)) {
@@ -5008,11 +5088,11 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
   settings2 = setupOptimizerWorkflow(controls, options4, {
     start,
     preview,
+    copyHere,
     onBasePreview(input, signal) {
       return request(endpoint2 + "/preview", { ...post({ input }), signal });
     }
   });
-  settings2.setMainAction(copyHere);
   library2.register("optimizer", {
     flow: settings2,
     results: results2.root,
@@ -5021,10 +5101,11 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
     busy: () => busy,
     apply(input, editor, record) {
       clearTimeout(poll);
-      job = run = pendingScroll = void 0;
+      job = run = void 0;
       controls.restore(input, editor);
       library2.clearResult("optimizer");
       results2.root.hidden = true;
+      settings2.showPage(false);
       status2.textContent = "";
       settings2.review(record.kind === "scope" ? ["scope"] : record.kind === "profile" ? [record.own === record.side ? "own" : "enemy", "buff", "scope"] : ["mode", "own", "enemy", "buff", "scope", "trials"]);
     }
@@ -5058,10 +5139,6 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
         const displayed = request(path).catch(() => null);
         library2.result(run, async () => await displayed ?? request(path));
       } else library2.clearResult("optimizer");
-      if (pendingScroll === currentJob && !busy) {
-        pendingScroll = void 0;
-        if (state.state === "completed") scrollToResults(results2.root);
-      }
       await updated;
       if (job !== currentJob) return;
       if (busy) poll = setTimeout(refresh, 800);
@@ -5084,9 +5161,8 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
       job = endpoint2 + "/jobs/" + jobId;
       run = capture;
       library2.clearResult("optimizer");
-      pendingScroll = job;
       results2.reset(job);
-      if (!panels[1].hidden) feedback.scrollIntoView({ block: "nearest" });
+      settings2.showPage(true);
       await refresh();
     } catch (failure) {
       setBusy(false);
@@ -5108,6 +5184,7 @@ var isObject = (value) => value !== null && typeof value === "object" && !Array.
 var tuple2 = (list4, length, valid) => Array.isArray(list4) && list4.length === length && list4.every(valid);
 var list2 = (values, max, valid) => Array.isArray(values) && values.length <= max && values.every(valid);
 var count = (value) => Number.isSafeInteger(value) && value >= 0;
+var validBonuses = (values) => tuple2(values, 4, (n) => Number.isFinite(n) && n > -100 && n <= 1e5);
 var label2 = (value) => typeof value === "string" && value.length <= 512;
 var ratios = (values) => tuple2(values, 3, (n) => Number.isFinite(n) && n >= 0 && n <= 100) && Math.abs(values.reduce((a, b) => a + b) - 100) < 1e-6;
 var validDate = (value) => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) && Number.isFinite(Date.parse(value));
@@ -5135,7 +5212,7 @@ function checkTree(value, depth = 0) {
 }
 function checkUnits(units, editor) {
   check(
-    tuple2(units, 3, (row, i) => count(row?.count) && row.count <= 1e7 && options2.profiles[i].some((profile) => profile.id === row.profile) && tuple2(row.bonuses, 4, (n) => Number.isFinite(n) && n > -100 && n <= 1e5)),
+    tuple2(units, 3, (row, i) => count(row?.count) && row.count <= 1e7 && options2.profiles[i].some((profile) => profile.id === row.profile) && validBonuses(row.bonuses)),
     "\u5175\u6570\u30FB\u30C6\u30A3\u30A2\u30FB\u706B\u6676\u30FB\u8FFD\u52A0\u30B9\u30C6\u30FC\u30BF\u30B9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
   );
   if (editor === void 0) return;
@@ -5188,8 +5265,8 @@ function checkOptimizer(input, editor) {
   }
 }
 function checkPartial(record) {
-  const { mode, own, side, input, editor, kind, workspace: workspace2 } = record;
-  if (workspace2 === "simulator") {
+  const { mode, own, side, input, editor, kind, workspace } = record;
+  if (workspace === "simulator") {
     const simulation = { ...options2.defaults, mode, seed: "1", trials: 1 };
     for (const key of sides) simulation[key + "Heroes"] = { addHeroStats: false, leaders: [], joiners: [] };
     simulation[side] = input.units;
@@ -5255,7 +5332,7 @@ function checkSearchResult(result, input) {
   const { own, maxRallies } = input;
   const validRow = (row) => count(row?.key) && tuple2(row.leaderIds, 3, (id, i) => id === null || heroes3.get(id)?.type === types2[i]) && list2(row.joinerIds, 4, (id) => optimizerJoiners.has(id)) && ratios(row.ratio) && tuple2(row.counts, 3, troop) && count(row.totalTrials) && count(row.evaluationTrials) && row.evaluationTrials <= 1e5 && [row.medianSelf, row.medianEnemy].every((value) => value === null || Number.isFinite(value)) && (maxRallies ? validDefense(row.defense, maxRallies) : !row.defense && rate(row.winRate));
   check(
-    snapshot?.state === "completed" && snapshot.maxRallies === maxRallies && list2(snapshot.notes, 32, label2) && label2(snapshot.phase) && label2(snapshot.model) && count(snapshot.candidateCount) && count(snapshot.battleCount) && count(snapshot.limitedCount) && (!snapshot.baseline || validRow(snapshot.baseline)) && list2(snapshot.top, 10, validRow) && list2(groups, 4096, (group) => list2(group, 5, validRow) && group.length) && isObject(details) && Object.keys(details).length <= 192 && isObject(maps) && Object.keys(maps).length <= 10,
+    snapshot?.state === "completed" && snapshot.maxRallies === maxRallies && list2(snapshot.notes, 32, label2) && label2(snapshot.phase) && label2(snapshot.model) && count(snapshot.candidateCount) && count(snapshot.battleCount) && count(snapshot.limitedCount) && (!snapshot.baseline || validRow(snapshot.baseline)) && list2(snapshot.top, 10, validRow) && list2(groups, 4096, (group) => list2(group, 5, validRow) && group.length && (group[0].battleBonuses === void 0 || tuple2(group[0].battleBonuses, 2, (side) => tuple2(side, 3, validBonuses)))) && isObject(details) && Object.keys(details).length <= 192 && isObject(maps) && Object.keys(maps).length <= 10,
     "\u63A2\u7D22\u306E\u5B8C\u4E86\u72B6\u614B\u3068\u9806\u4F4D\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
   );
   for (const row of snapshot.top) {
@@ -5295,9 +5372,9 @@ function validateRecord(record) {
     "\u30DB\u30EF\u30B5\u30D0\u306E\u4FDD\u5B58\u5F62\u5F0F\u307E\u305F\u306F\u30D0\u30FC\u30B8\u30E7\u30F3\u304C\u7570\u306A\u308A\u307E\u3059\u3002"
   );
   checkTree(record);
-  const { kind, workspace: workspace2, name, mode, own, side, input, editor, result } = record;
-  check(typeof kind === "string" && Object.hasOwn(folders, kind) && ["simulator", "optimizer"].includes(workspace2) && ["expedition", "rally"].includes(mode) && isObject(input));
-  check(workspace2 === "simulator" && own === void 0 || sides.includes(own));
+  const { kind, workspace, name, mode, own, side, input, editor, result } = record;
+  check(typeof kind === "string" && Object.hasOwn(folders, kind) && ["simulator", "optimizer"].includes(workspace) && ["expedition", "rally"].includes(mode) && isObject(input));
+  check(workspace === "simulator" && own === void 0 || sides.includes(own));
   check(typeof name === "string" && name.trim().length > 0 && name.length <= 120, "\u540D\u524D\u306F1\u301C120\u6587\u5B57\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
   check(kind === "profile" ? sides.includes(side) : side === void 0);
   check(record.executedAt === void 0 || validDate(record.executedAt), "\u5B9F\u884C\u65E5\u6642\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
@@ -5308,12 +5385,12 @@ function validateRecord(record) {
     "\u5B9F\u884C\u65E5\u6642\u3068\u7D50\u679C\u306E\u7D44\u307F\u5408\u308F\u305B\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
   );
   if (kind === "scope" || kind === "profile") {
-    check(kind !== "scope" || workspace2 === "optimizer");
+    check(kind !== "scope" || workspace === "optimizer");
     checkPartial(record);
     return;
   }
   check(input.mode === mode, "\u6226\u95D8\u5F62\u5F0F\u304C\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002");
-  if (workspace2 === "simulator") {
+  if (workspace === "simulator") {
     checkSimulation(input, editor);
     if (kind === "run") checkBattleResult(result, input);
   } else {
@@ -5480,39 +5557,39 @@ function withCandidates(army, search, candidateGrowth) {
   const candidates = growthFor(candidateIds(search), candidateGrowth);
   return [...originals, ...candidates.filter((hero) => !army.original.includes(hero.id))];
 }
-function extractPart(workspace2, input, editor, kind, side) {
+function extractPart(workspace, input, editor, kind, side) {
   if (kind === "conditions" || kind === "run") return structuredClone({ input, editor });
-  if (kind === "scope" && workspace2 === "optimizer") {
+  if (kind === "scope" && workspace === "optimizer") {
     const heroes4 = growthFor(candidateIds(input.search), input[input.own].heroes);
     return structuredClone({ input: { search: input.search, heroes: heroes4 }, editor: {} });
   }
   if (kind !== "profile" || !sides3.includes(side)) throw new Error("\u4FDD\u5B58\u3059\u308B\u90E8\u968A\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
   const army = input[side];
-  const profile = workspace2 === "simulator" ? { units: army, heroes: input[side + "Heroes"] } : { ...army, heroes: growthFor(army.original, army.heroes) };
+  const profile = workspace === "simulator" ? { units: army, heroes: input[side + "Heroes"] } : { ...army, heroes: growthFor(army.original, army.heroes) };
   return structuredClone({ input: profile, editor: editor?.[side] ? { [side]: editor[side] } : {} });
 }
-function profileTarget(workspace2, input, record) {
-  if (workspace2 === "simulator") return record.side;
+function profileTarget(workspace, input, record) {
+  if (workspace === "simulator") return record.side;
   return record.side === record.own ? input.own : sides3.find((side) => side !== input.own);
 }
-function mergePart(workspace2, input, editor, record, targetSide) {
-  if (record.workspace !== workspace2) throw new Error("\u4FDD\u5B58\u3057\u305F\u6A5F\u80FD\u3068\u8AAD\u307F\u8FBC\u307F\u5148\u304C\u7570\u306A\u308A\u307E\u3059\u3002");
+function mergePart(workspace, input, editor, record, targetSide) {
+  if (record.workspace !== workspace) throw new Error("\u4FDD\u5B58\u3057\u305F\u6A5F\u80FD\u3068\u8AAD\u307F\u8FBC\u307F\u5148\u304C\u7570\u306A\u308A\u307E\u3059\u3002");
   if (record.kind === "conditions" || record.kind === "run") {
     return structuredClone({ input: record.input, editor: record.editor ?? {} });
   }
   if (record.mode !== input.mode) throw new Error("\u4FDD\u5B58\u6642\u3068\u540C\u3058\u6226\u95D8\u5F62\u5F0F\u3092\u9078\u629E\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
   const next = structuredClone({ input, editor: editor ?? {} });
   const part2 = structuredClone(record.input);
-  if (record.kind === "scope" && workspace2 === "optimizer") {
+  if (record.kind === "scope" && workspace === "optimizer") {
     const player = next.input[input.own];
     player.heroes = withCandidates(player, part2.search, part2.heroes);
     next.input.search = part2.search;
     return next;
   }
   if (record.kind !== "profile" || !sides3.includes(record.side)) throw new Error("\u90E8\u968A\u30C7\u30FC\u30BF\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
-  const side = profileTarget(workspace2, input, record);
+  const side = profileTarget(workspace, input, record);
   if (targetSide !== void 0 && targetSide !== side) throw new Error("\u4FDD\u5B58\u3057\u305F\u90E8\u968A\u3068\u8AAD\u307F\u8FBC\u307F\u5148\u304C\u7570\u306A\u308A\u307E\u3059\u3002");
-  if (workspace2 === "simulator") {
+  if (workspace === "simulator") {
     next.input[side] = part2.units;
     next.input[side + "Heroes"] = part2.heroes;
   } else {
@@ -5781,9 +5858,9 @@ function makeHistory(container, options4, actions) {
 // ../production/frontend/library.js
 var roles = { attack: "\u653B\u6483\u5074", defense: "\u9632\u885B\u5074" };
 var date = (value) => new Date(value).toLocaleString("ja-JP", { hour12: false });
-function part({ kind, workspace: workspace2, own, side }) {
+function part({ kind, workspace, own, side }) {
   if (kind !== "profile") return { conditions: "\u6761\u4EF6\u4E00\u5F0F", scope: "\u63A2\u7D22\u7BC4\u56F2", run: "\u5B9F\u884C\u5C65\u6B74" }[kind];
-  if (workspace2 === "simulator") return roles[side];
+  if (workspace === "simulator") return roles[side];
   return (own === side ? "\u81EA\u8ECD" : "\u4EEE\u60F3\u6575") + "\uFF08" + roles[side] + "\uFF09";
 }
 var description = (record) => [features[record.workspace], savedModeLabel(record), part(record)].join("\u3000");
@@ -5794,12 +5871,12 @@ function defaultName(record) {
   const minute = two(at.getHours()) + two(at.getMinutes());
   return features[record.workspace] + "_" + savedModeLabel(record) + "_" + day + "-" + minute;
 }
-function conditionParts({ workspace: workspace2, own }) {
-  const sides5 = workspace2 === "optimizer" && own === "defense" ? ["defense", "attack"] : ["attack", "defense"];
+function conditionParts({ workspace, own }) {
+  const sides5 = workspace === "optimizer" && own === "defense" ? ["defense", "attack"] : ["attack", "defense"];
   return [
     { kind: "conditions" },
     ...sides5.map((side) => ({ kind: "profile", side })),
-    ...workspace2 === "optimizer" ? [{ kind: "scope" }] : []
+    ...workspace === "optimizer" ? [{ kind: "scope" }] : []
   ];
 }
 var list3 = async () => (await request2()).items;
@@ -5874,17 +5951,17 @@ function makeLibrary(options4, { allowExport = true } = {}) {
     wrap.append(input);
     return wrap;
   }
-  function capture(workspace2, input, editor) {
-    const view = views[workspace2];
+  function capture(workspace, input, editor) {
+    const view = views[workspace];
     return {
       format: "wos-battle",
       schemaVersion: 1,
-      workspace: workspace2,
+      workspace,
       mode: input.mode,
-      ...workspace2 === "optimizer" ? { own: input.own } : {},
+      ...workspace === "optimizer" ? { own: input.own } : {},
       versions: options4.versions,
       executedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      ...extractPart(workspace2, input, editor ?? view.editor(), "run")
+      ...extractPart(workspace, input, editor ?? view.editor(), "run")
     };
   }
   function saveDialog(data, readResult) {
@@ -6027,9 +6104,9 @@ function makeLibrary(options4, { allowExport = true } = {}) {
     }, "primary"));
     body.append(element("p", "\u4FDD\u5B58\u3057\u305F\u8A66\u7B97\u7D50\u679C\u3068\u6761\u4EF6\u3092\u307E\u3068\u3081\u3066\u66F8\u304D\u51FA\u3057\u307E\u3059\u3002\u30D5\u30A1\u30A4\u30EB\u306B\u4FDD\u5B58\u3057\u3001\u300CJSON\u3092\u30A4\u30F3\u30DD\u30FC\u30C8\u300D\u3067\u5FA9\u5143\u3067\u304D\u307E\u3059\u3002"));
   }
-  async function browse(workspace2) {
+  async function browse(workspace) {
     open("\u4FDD\u5B58\u3057\u305F\u6761\u4EF6", action("JSON\u3092\u30A4\u30F3\u30DD\u30FC\u30C8", importJSON));
-    const rows = (await list3()).filter((row) => row.workspace === workspace2 && row.kind !== "run");
+    const rows = (await list3()).filter((row) => row.workspace === workspace && row.kind !== "run");
     if (!rows.length) body.append(element("p", "\u3053\u306E\u6A5F\u80FD\u3067\u4FDD\u5B58\u3057\u305F\u6761\u4EF6\u306F\u3042\u308A\u307E\u305B\u3093\u3002"));
     for (const row of rows) {
       const line = element("div", "", "library-row");
@@ -6040,18 +6117,18 @@ function makeLibrary(options4, { allowExport = true } = {}) {
       line.append(button2("\u524A\u9664", async () => {
         if (!window.confirm("\u300C" + row.name + "\u300D\u3092\u524A\u9664\u3057\u307E\u3059\u304B\uFF1F")) return;
         await remove(row.id);
-        await browse(workspace2);
+        await browse(workspace);
       }, "secondary library-delete"));
       body.append(line);
     }
   }
   return {
-    register(workspace2, view) {
-      views[workspace2] = view;
+    register(workspace, view) {
+      views[workspace] = view;
       const tools = element("div", "", "workflow-actions library-tools");
       tools.append(
-        button2("\u8AAD\u307F\u8FBC\u3080", () => browse(workspace2)),
-        action("\u6761\u4EF6\u3092\u4FDD\u5B58", () => saveDialog(capture(workspace2, view.read())))
+        button2("\u8AAD\u307F\u8FBC\u3080", () => browse(workspace)),
+        action("\u6761\u4EF6\u3092\u4FDD\u5B58", () => saveDialog(capture(workspace, view.read())))
       );
       view.flow.setMainAction(tools);
       view.bar = element("div", "", "workflow-actions library-results");
@@ -6062,8 +6139,8 @@ function makeLibrary(options4, { allowExport = true } = {}) {
     },
     capture,
     notify,
-    clearResult(workspace2) {
-      views[workspace2].bar.replaceChildren();
+    clearResult(workspace) {
+      views[workspace].bar.replaceChildren();
     },
     result(run, readResult) {
       const bar = views[run.workspace].bar;
@@ -6094,7 +6171,7 @@ function makeLibrary(options4, { allowExport = true } = {}) {
 }
 
 // ../production/backend/versions.mjs
-var versions = { "engine": "462ae68194396645", "data": "47c3ab2f98807c9e", "optimizer": "62c03173d566f0c8" };
+var versions = { "engine": "462ae68194396645", "data": "47c3ab2f98807c9e", "optimizer": "fa76b21e3f780aa4" };
 
 // battle-api.js
 var isNative = false;
@@ -6659,7 +6736,6 @@ var select4 = (id) => document.getElementById(id);
 var form = select4("battle-form");
 var fieldset = select4("battle-inputs");
 var results = select4("results");
-var workspace = select4("battle-workspace");
 var sources = ["\u521D\u671F\u5024", "\u521D\u671F\u5024"];
 var latest;
 var updateReport;
@@ -6862,40 +6938,6 @@ function render(result, mode, parent, own, seed) {
   if (!parent) results.hidden = false;
   for (const section of sections) drawSurvivors(section.querySelector(".survivor-canvas"));
 }
-var inputTab = select4("tab-conditions");
-var resultTab = select4("tab-results");
-var pages = [inputTab, resultTab];
-function showPage(report) {
-  workspace.classList.toggle("show-report", report);
-  const current = report ? resultTab : inputTab;
-  for (const tab of pages) {
-    tab.setAttribute("aria-selected", tab === current);
-    tab.tabIndex = tab === current ? 0 : -1;
-  }
-  if (report) scrollToResults(results);
-  else if (!workspace.hidden) {
-    inputTab.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }
-}
-function setupTabs() {
-  if (isNative) document.documentElement.dataset.native = "";
-  pages.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      if (tab.getAttribute("aria-selected") === "true") return;
-      const change = () => showPage(tab === resultTab);
-      if (tab === resultTab) battleFlow.navigate(tab.textContent, change);
-      else change();
-    });
-    tab.addEventListener("keydown", (event) => {
-      const other = tab === inputTab ? resultTab : inputTab;
-      const next = { ArrowLeft: other, ArrowRight: other, Home: inputTab, End: resultTab }[event.key];
-      if (!next) return;
-      event.preventDefault();
-      next.click();
-    });
-  });
-}
 function setupBattleWorkflow() {
   const heroBoxes = [...select4("hero-sides").children];
   const armySections = [...form.querySelector(":scope > fieldset > .armies").children];
@@ -7012,6 +7054,7 @@ function setupBattleWorkflow() {
     { id: "mail", label: "\u8FFD\u52A0\u30B9\u30C6\u30FC\u30BF\u30B9\u306E\u5165\u529B\u65B9\u6CD5", nodes: [mail.section], shortcut: true, enter: mail.refresh }
   );
   const view = conditionView(options3, sources, editStat);
+  form.noValidate = true;
   battleFlow = workflow(form, fieldset, {
     title: "\u8A66\u7B97\u6761\u4EF6",
     steps,
@@ -7019,7 +7062,7 @@ function setupBattleWorkflow() {
     editor: editorState,
     start: select4("submit"),
     mainAction: mailButton,
-    guided: true,
+    busyLabel: (input) => format(input.trials) + "\u6226\u3092\u8A66\u7B97\u4E2D\u2026",
     render(summary, current) {
       if (sides4.every((side) => current.state(side) === "confirmed")) reason = "";
       view(summary, current, inputFromForm(), editorState(), reason);
@@ -7043,7 +7086,7 @@ function changeRatio(i) {
   sheet?.remove();
   sheet = openRatioPanel(latest, i, runBattle, (index, ratios2, resume) => {
     battleFlow.open(sides4[index], void 0, true, { ratios: ratios2, exit(committed) {
-      if (committed) showPage(false);
+      if (committed) battleFlow.showPage(false);
       resume(committed);
     } });
   });
@@ -7066,10 +7109,9 @@ async function runBattle({ input, editor }, changedIndex) {
       battleFlow.accept(side);
     }
     render(run.result, run.input.mode, null, null, run.input.seed);
-    updateReport = renderReport(run, latest, options3, resultSides, changeRatio, () => showPage(false));
+    updateReport = renderReport(run, latest, options3, resultSides, changeRatio, () => battleFlow.showPage(false));
     latest = run;
     battleFlow.completed();
-    resultTab.disabled = false;
     library.result(record, () => run.result);
   } catch (err) {
     failure = err.message || "\u8A66\u7B97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002";
@@ -7084,7 +7126,7 @@ async function runBattle({ input, editor }, changedIndex) {
   }
   if (!failure) {
     if (quick) sheet.close();
-    showPage(true);
+    battleFlow.showPage(true);
   }
   return failure;
 }
@@ -7108,7 +7150,6 @@ function connectWorkspaces(options4) {
     reason = "";
     if (record?.kind !== "profile") {
       latest = null;
-      resultTab.disabled = true;
       updateReport = null;
       sheet?.remove();
       sheet = null;
@@ -7116,7 +7157,7 @@ function connectWorkspaces(options4) {
       library.clearResult("simulator");
       delete results.dataset.scrollPending;
     }
-    showPage(false);
+    battleFlow.showPage(false);
     error();
     battleFlow.review(record?.kind === "profile" ? [record.side] : ["mode", ...sides4, "trials"]);
   }
@@ -7143,7 +7184,7 @@ try {
   select4("mode").value = options3.defaults.mode;
   makeHeroSettings(options3.heroes, options3.joiners, options3.presets);
   setupBattleWorkflow();
-  setupTabs();
+  if (isNative) document.documentElement.dataset.native = "";
   connectWorkspaces(options3);
   syncHeroMode();
   fieldset.disabled = false;

@@ -25,11 +25,13 @@
     </nav>
   </footer>
   <main class="page">
-    <div id="battle-workspace" role="tabpanel" aria-labelledby="tab-battle">
-    <nav class="battle-tabs" role="tablist" aria-label="試算">
-      <button id="tab-conditions" type="button" role="tab" aria-selected="true" aria-controls="battle-form">試算条件</button>
-      <button id="tab-results" type="button" role="tab" aria-selected="false" aria-controls="results" tabindex="-1" disabled>試算結果</button>
-    </nav>
+    <div id="battle-workspace" class="tabbed-workspace" role="tabpanel" aria-labelledby="tab-battle">
+    <div class="page-switcher">
+      <nav class="battle-tabs" role="tablist" aria-label="試算">
+        <button id="tab-conditions" type="button" role="tab" aria-selected="true" aria-controls="battle-form">試算条件</button>
+        <button id="tab-results" type="button" role="tab" aria-selected="false" aria-controls="results" tabindex="-1" disabled>試算結果</button>
+      </nav>
+    </div>
     <form id="battle-form" class="workspace-panel" aria-labelledby="inputs-title">
       <h2 id="inputs-title" class="panel-title">入力条件</h2>
       <p class="note required-key">* は必須入力です。</p>
@@ -48,34 +50,6 @@
           <p class="note">遠征スキルはLv.5で計算します。</p>
           <div id="hero-sides" class="armies"></div>
         </details>
-        <details id="stat-import">
-          <summary>画像から追加ステータスを入力</summary>
-          <p class="note">戦闘メールの「追加ステータス」12行が左右とも写った画像を選択してください。画像は端末内で処理します。</p>
-          <label class="stat-image-label">戦闘メールの画像
-            <input type="file" id="stat-image" accept="image/jpeg,image/png,image/webp">
-          </label>
-          <p id="stat-status" role="status" aria-live="polite"></p>
-          <p id="stat-error" role="alert" hidden></p>
-          <div id="stat-preview" hidden>
-            <p class="note">原画像と照合し、必要に応じて数値を修正してください。</p>
-            <div class="table-scroll" tabindex="0" aria-label="追加ステータスの読み取り結果"><table id="stat-preview-table"></table></div>
-            <div class="stat-preview-actions">
-              <label>反映する列
-                <select id="stat-columns">
-                  <option value="both">両方</option>
-                  <option value="left">左側のみ</option>
-                  <option value="right">右側のみ</option>
-                </select>
-              </label>
-              <fieldset class="stat-direction">
-                <legend>攻撃側・防衛側の割り当て</legend>
-                <label><input type="radio" name="stat-direction" id="stat-normal" checked> 左が攻撃側、右が防衛側</label>
-                <label><input type="radio" name="stat-direction" id="stat-swap"> 左が防衛側、右が攻撃側</label>
-              </fieldset>
-              <button type="button" id="stat-apply">24項目を入力</button>
-            </div>
-          </div>
-        </details>
         <div class="armies">
           <section aria-labelledby="attack-title">
             <div class="army-title"><h2 id="attack-title">攻撃側</h2><output id="attack-total"></output></div>
@@ -89,7 +63,7 @@
         <div class="actions">
           <label>試行回数<input id="trials" type="number" min="1" max="100000" step="1" value="10000" required></label>
           <label>シード<input id="seed" type="text" inputmode="numeric" maxlength="20" pattern="[0-9]{1,20}" value="1" required></label>
-          <button id="submit" class="primary" type="submit">試算</button>
+          <button id="submit" class="primary" type="submit">試算する</button>
         </div>
       </fieldset>
       <p id="status" role="status" aria-live="polite">読み込み中…</p>
@@ -103,9 +77,47 @@
       <div id="result-sides" class="result-sides"></div>
     </section>
     </div>
-    <div id="optimizer-workspace" role="tabpanel" aria-labelledby="tab-optimizer" hidden></div>
+    <div id="optimizer-workspace" class="tabbed-workspace" role="tabpanel" aria-labelledby="tab-optimizer" hidden>
+      <div class="page-switcher">
+        <nav class="battle-tabs" role="tablist" aria-label="探索">
+          <button type="button" role="tab" aria-selected="true" aria-controls="optimizer-form">探索条件</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="optimizer-results" tabindex="-1" disabled>探索結果</button>
+        </nav>
+      </div>
+    </div>
     <div id="history-workspace" role="tabpanel" aria-labelledby="tab-history" hidden></div>
   </main>
+
+  <template id="stat-import-template">
+    <details id="stat-import">
+      <summary>画像から追加ステータスを入力</summary>
+      <p class="note">戦闘メールの「追加ステータス」12行が左右とも写った画像を選択してください。画像は端末内で処理します。</p>
+      <label class="stat-image-label">戦闘メールの画像
+        <input type="file" id="stat-image" accept="image/jpeg,image/png,image/webp">
+      </label>
+      <p id="stat-status" role="status" aria-live="polite"></p>
+      <p id="stat-error" role="alert" hidden></p>
+      <div id="stat-preview" hidden>
+        <p class="note">原画像と照合し、必要に応じて数値を修正してください。</p>
+        <div class="table-scroll" tabindex="0" aria-label="追加ステータスの読み取り結果"><table id="stat-preview-table"></table></div>
+        <div class="stat-preview-actions">
+          <label>反映する列
+            <select id="stat-columns">
+              <option value="both">両方</option>
+              <option value="left">左側のみ</option>
+              <option value="right">右側のみ</option>
+            </select>
+          </label>
+          <fieldset class="stat-direction">
+            <legend></legend>
+            <label><input type="radio" name="stat-direction" id="stat-normal" checked></label>
+            <label><input type="radio" name="stat-direction" id="stat-swap"></label>
+          </fieldset>
+          <button type="button" id="stat-apply">24項目を入力</button>
+        </div>
+      </div>
+    </details>
+  </template>
 
   <template id="result-side-template">
     <section class="result-side">
