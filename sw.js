@@ -1,5 +1,5 @@
 const scope = self.registration.scope;
-const cacheName = 'wos-pwa:' + scope + ':5e5a90f4d1606b17';
+const cacheName = 'wos-pwa:' + scope + ':82afd7c3052ec341';
 const index = new URL('index.html', scope).href;
 // Static hosts may redirect index.html to the directory URL. Cache the
 // directory response directly so offline navigations can use it.

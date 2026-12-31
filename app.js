@@ -4187,10 +4187,15 @@ function makeControls(container, options4, edit) {
       return (100 + bonus2) * base / (base + included[i]) - 100;
     }) }));
   }
-  function write(simulation, applied) {
+  function write(simulation, ownRole, applied) {
     mode.value = simulation.mode;
     seed.value = simulation.seed;
-    if (applied) setRunSettings(applied);
+    const sameRole = applied?.own === ownRole;
+    setRunSettings({
+      own: ownRole,
+      quality: applied?.quality ?? quality.value,
+      maxRallies: sameRole ? applied.maxRallies : void 0
+    });
     syncPresets();
     const city = applied ? Object.fromEntries(sides2.map((key) => [key, applied[key].city])) : null;
     armies2.forEach((army, i) => {
@@ -4216,7 +4221,7 @@ function makeControls(container, options4, edit) {
         army.growth.set(hero.id, { star: star ?? "5", gearLevel: hero.gearLevel ?? 10 });
       }
     });
-    setScope(applied?.search);
+    setScope(sameRole ? applied.search : void 0);
     redraw();
     edit();
   }
@@ -5035,23 +5040,40 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
   results2.root.id = "optimizer-results";
   function transfer() {
     if (busy) return;
+    if (get("battle-inputs").disabled) {
+      return library2.notify("\u8A66\u7B97\u306E\u7D42\u4E86\u5F8C\u306B\u5F15\u304D\u7D99\u3044\u3067\u304F\u3060\u3055\u3044\u3002");
+    }
     if (battleFlow2.editing || settings2.editing) {
       return library2.notify("\u7DE8\u96C6\u4E2D\u306E\u6761\u4EF6\u3092\u78BA\u5B9A\u3059\u308B\u304B\u9589\u3058\u3066\u304B\u3089\u5F15\u304D\u7D99\u3044\u3067\u304F\u3060\u3055\u3044\u3002");
     }
-    settings2.showPage(false);
     const input = readSimulation();
-    const same = carried && ["mode", "attack", "defense", "attackHeroes", "defenseHeroes"].every((key) => JSON.stringify(input[key]) === JSON.stringify(carried.simulation[key]));
-    if (["attackHeroes", "defenseHeroes"].some((key) => input[key].joiners.length > 4)) {
-      tab(1, true);
-      onError("\u30B7\u30DF\u30E5\u30EC\u30FC\u30BF\u30FC\u306E\u4E57\u308A\u82F1\u96C4\u304C4\u67A0\u3092\u8D85\u3048\u3066\u3044\u307E\u3059\u3002\u63A2\u7D22\u306B\u306F\u6709\u52B9\u306A\u6700\u59274\u67A0\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
-      error2.scrollIntoView({ block: "nearest" });
-      return;
+    if (sides2.some((side) => input[side + "Heroes"].joiners.length > 4)) {
+      return library2.notify("\u63A2\u7D22\u306B\u5F15\u304D\u7D99\u3050\u306B\u306F\u3001\u30B7\u30DF\u30E5\u30EC\u30FC\u30BF\u30FC\u306E\u4E57\u308A\u82F1\u96C4\u3092\u5404\u8ECD4\u67A0\u4EE5\u4E0B\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
     }
-    controls.write(input, same ? carried.applied : null);
-    settings2.review(["mode", "own", "enemy", "buff", "scope", "trials"]);
-    tab(1, true);
-    window.scrollTo(0, 0);
-    status2.textContent = "\u5165\u529B\u3092\u5F15\u304D\u7D99\u304E\u307E\u3057\u305F\u3002\u5C02\u7528\u30B9\u30AD\u30EB\u3068\u30D0\u30D5\u4F7F\u7528\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002";
+    const same = carried && ["mode", "attack", "defense", "attackHeroes", "defenseHeroes"].every((key) => JSON.stringify(input[key]) === JSON.stringify(carried.simulation[key]));
+    const applied = same ? carried.applied : null;
+    const dialog = node2("dialog", "", "discard-dialog navigation-dialog");
+    const question = "\u63A2\u7D22\u3067\u3069\u3061\u3089\u3092\u81EA\u8ECD\u306B\u3057\u307E\u3059\u304B\uFF1F";
+    dialog.setAttribute("aria-label", question);
+    dialog.append(node2("h3", question), node2("p", "\u3082\u3046\u4E00\u65B9\u306F\u4EEE\u60F3\u6575\u3068\u3057\u3066\u5F15\u304D\u7D99\u304E\u307E\u3059\u3002"));
+    for (const [index, side] of sides2.entries()) {
+      const position = index === 0 ? "\u5DE6" : "\u53F3";
+      dialog.append(button(`${position}\u306E${sideNames2[index]}\u3092\u81EA\u8ECD\u306B\u3059\u308B`, () => {
+        dialog.close();
+        controls.write(input, side, applied);
+        settings2.showPage(false);
+        settings2.review(["mode", "own", "enemy", "buff", "scope", "trials"]);
+        tab(1, true);
+        window.scrollTo(0, 0);
+        status2.textContent = `${sideNames2[index]}\u3092\u81EA\u8ECD\u3068\u3057\u3066\u5F15\u304D\u7D99\u304E\u307E\u3057\u305F\u3002\u5C02\u7528\u30B9\u30AD\u30EB\u3068\u30D0\u30D5\u4F7F\u7528\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002`;
+      }));
+    }
+    const cancel = button("\u30AD\u30E3\u30F3\u30BB\u30EB", () => dialog.close());
+    cancel.autofocus = true;
+    dialog.append(cancel);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
   }
   const copy = button("\u63A2\u7D22\u306B\u5F15\u304D\u7D99\u3050", transfer);
   battleFlow2.actions.prepend(copy);
@@ -5118,6 +5140,7 @@ function connectOptimizer(options4, { readSimulation, applySimulation, renderBat
   function setBusy(value) {
     busy = value;
     copy.disabled = value;
+    copyHere.disabled = value;
     settings2.setBusy(value);
     controls.inputs.disabled = value;
     stop.disabled = !value;
