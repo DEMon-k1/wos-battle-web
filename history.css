@@ -1,0 +1,106 @@
+#history-workspace .history-sidebar {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  max-height: calc(100vh - var(--app-header) - 44px);
+  overflow: auto;
+}
+.history-filters { display: grid; gap: 16px; }
+.history-filters h3 { font-size: .9rem; }
+.history-filters label { grid-template-columns: minmax(0, 1fr); }
+.history-filters input[type="date"] { appearance: none; overflow: hidden; max-width: 100%; font-size: .82rem; }
+.history-sidebar .secondary { justify-self: start; text-align: start; font-size: .84rem; }
+.history-sidebar time { color: var(--muted); font-size: .85rem; }
+.history-sidebar .history-delete { color: var(--warning); }
+.history-layout .workflow-head h2 { overflow-wrap: anywhere; min-width: 0; }
+.history-layout .workflow-head output { margin-left: 14px; font-weight: 500; }
+.history-row {
+  display: grid;
+  grid-template-columns: 154px minmax(0,1fr) 214px 16px;
+  gap: clamp(8px, 1.6vw, 28px);
+  align-items: center;
+  padding: 14px 20px;
+  text-align: left;
+  width: 100%;
+}
+.history-list-head {
+  padding-block: 12px;
+  background: var(--surface-low);
+  font-size: .8rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.history-list button.history-row {
+  border: 0;
+  background: transparent;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 0;
+  min-height: 66px;
+  font-size: .92rem;
+}
+.history-list button.history-row:hover { background: var(--surface-low); }
+.history-list button.history-row:focus-visible { outline-offset: -3px; }
+.history-row time, .history-sidebar time {
+  font-variant-numeric: tabular-nums;
+  font-size: .84rem;
+  color: var(--muted);
+  font-weight: 450;
+}
+.history-name { overflow-wrap: anywhere; }
+.history-arrow { color: var(--muted); font-size: 1.3rem; }
+.history-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.history-tag {
+  padding: 4px 9px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  background: var(--surface-high);
+  font-weight: 550;
+  font-size: .76rem;
+  white-space: nowrap;
+}
+.history-simulator { color: var(--on-selected); background: var(--selected); }
+.history-optimizer { color: #513180; background: #ebe0fa; }
+.history-attack { color: #1d527f; background: #ddebfa; }
+.history-defense { color: #814111; background: #ffead8; }
+.history-empty { text-align: center; padding: 48px 18px; color: var(--muted); }
+.history-error { color: var(--warning); margin-bottom: 12px; scroll-margin-top: var(--app-header); }
+.history-error:empty { display: none; }
+.history-conditions { padding: 0; margin: 0; }
+.history-conditions > summary { padding: 15px 20px; }
+.history-conditions .team-fields dd { overflow-wrap: anywhere; }
+.history-conditions .summary-trials { color: var(--muted); font-size: .85rem; }
+.history-layout .opt-ranking td:first-child { text-align: center; }
+.history-layout .opt-ranking td:nth-child(2) { text-align: left; }
+#history-workspace .history-layout .results { margin-top: 18px; }
+
+@media (max-width: 1000px) {
+  .history-row { grid-template-columns: 97px minmax(0,1fr) 172px 10px; padding-inline: 12px; gap: 8px; }
+  .history-row .history-tag { font-size: .72rem; padding-inline: 6px; }
+}
+@media (max-width: 760px) {
+  #history-workspace .history-sidebar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 12px;
+    max-height: none;
+  }
+  .history-filters { width: 100%; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+  .history-filters h3 { grid-column: 1; }
+  .history-filters .secondary { grid-column: 2; grid-row: 1; justify-self: end; }
+  .history-sidebar .history-delete { margin-left: auto; }
+  .history-row { grid-template-columns: minmax(0,1fr) 12px; gap: 6px; }
+  .history-list-head { display: none; }
+  .history-list .history-row:first-child { border-top: none; }
+  .history-row .history-tags, .history-name, .history-row time { grid-column: 1; }
+  .history-arrow { grid-column: 2; grid-row: 1 / 4; }
+  .history-layout .workflow-actions { margin-left: 0; }
+  .history-conditions .team-summary { overflow-x: auto; }
+}

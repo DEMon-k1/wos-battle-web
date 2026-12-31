@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9fe">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <link rel="icon" href="./icon.png">
+  <title>ホワサバ戦闘シミュレーター</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./material.css">
+  <link rel="stylesheet" href="./library.css">
+  <link rel="stylesheet" href="./history.css">
+  <link rel="stylesheet" href="./battle.css">
+  <link rel="stylesheet" href="./pwa.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <footer class="app-header">
+    <nav class="workspace-tabs app-tabs" role="tablist" aria-label="機能">
+      <button id="tab-battle" type="button" role="tab" aria-selected="true" aria-controls="battle-workspace">シミュレーター</button>
+      <button id="tab-optimizer" type="button" role="tab" aria-selected="false" aria-controls="optimizer-workspace" tabindex="-1">探索</button>
+      <button id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="history-workspace" tabindex="-1">実行履歴</button>
+    </nav>
+  </footer>
+  <main class="page">
+    <div id="battle-workspace" role="tabpanel" aria-labelledby="tab-battle">
+    <nav class="battle-tabs" role="tablist" aria-label="試算">
+      <button id="tab-conditions" type="button" role="tab" aria-selected="true" aria-controls="battle-form">試算条件</button>
+      <button id="tab-results" type="button" role="tab" aria-selected="false" aria-controls="results" tabindex="-1" disabled>試算結果</button>
+    </nav>
+    <form id="battle-form" class="workspace-panel" aria-labelledby="inputs-title">
+      <h2 id="inputs-title" class="panel-title">入力条件</h2>
+      <p class="note required-key">* は必須入力です。</p>
+      <fieldset id="battle-inputs" disabled>
+        <legend class="sr-only">戦闘条件</legend>
+        <div class="settings">
+          <label>戦闘形式
+            <select id="mode" required>
+              <option value="expedition">単騎</option>
+              <option value="rally">集結</option>
+            </select>
+          </label>
+        </div>
+        <details id="hero-config" class="hero-config" hidden>
+          <summary>英雄編成</summary>
+          <p class="note">遠征スキルはLv.5で計算します。</p>
+          <div id="hero-sides" class="armies"></div>
+        </details>
+        <details id="stat-import">
+          <summary>画像から追加ステータスを入力</summary>
+          <p class="note">戦闘メールの「追加ステータス」12行が左右とも写った画像を選択してください。画像は端末内で処理します。</p>
+          <label class="stat-image-label">戦闘メールの画像
+            <input type="file" id="stat-image" accept="image/jpeg,image/png,image/webp">
+          </label>
+          <p id="stat-status" role="status" aria-live="polite"></p>
+          <p id="stat-error" role="alert" hidden></p>
+          <div id="stat-preview" hidden>
+            <p class="note">原画像と照合し、必要に応じて数値を修正してください。</p>
+            <div class="table-scroll" tabindex="0" aria-label="追加ステータスの読み取り結果"><table id="stat-preview-table"></table></div>
+            <div class="stat-preview-actions">
+              <label>反映する列
+                <select id="stat-columns">
+                  <option value="both">両方</option>
+                  <option value="left">左側のみ</option>
+                  <option value="right">右側のみ</option>
+                </select>
+              </label>
+              <fieldset class="stat-direction">
+                <legend>攻撃側・防衛側の割り当て</legend>
+                <label><input type="radio" name="stat-direction" id="stat-normal" checked> 左が攻撃側、右が防衛側</label>
+                <label><input type="radio" name="stat-direction" id="stat-swap"> 左が防衛側、右が攻撃側</label>
+              </fieldset>
+              <button type="button" id="stat-apply">24項目を入力</button>
+            </div>
+          </div>
+        </details>
+        <div class="armies">
+          <section aria-labelledby="attack-title">
+            <div class="army-title"><h2 id="attack-title">攻撃側</h2><output id="attack-total"></output></div>
+            <div id="attack-rows" class="army-grid"></div>
+          </section>
+          <section aria-labelledby="defense-title">
+            <div class="army-title"><h2 id="defense-title">防衛側</h2><output id="defense-total"></output></div>
+            <div id="defense-rows" class="army-grid"></div>
+          </section>
+        </div>
+        <div class="actions">
+          <label>試行回数<input id="trials" type="number" min="1" max="100000" step="1" value="10000" required></label>
+          <label>シード<input id="seed" type="text" inputmode="numeric" maxlength="20" pattern="[0-9]{1,20}" value="1" required></label>
+          <button id="submit" class="primary" type="submit">試算</button>
+        </div>
+      </fieldset>
+      <p id="status" role="status" aria-live="polite">読み込み中…</p>
+      <p id="error" role="alert" hidden></p>
+    </form>
+
+    <section id="results" class="results workspace-panel" aria-labelledby="results-title" hidden>
+      <h2 id="results-title" class="panel-title">試算結果</h2>
+      <p id="result-trials" class="note"></p>
+      <div id="battle-report"></div>
+      <div id="result-sides" class="result-sides"></div>
+    </section>
+    </div>
+    <div id="optimizer-workspace" role="tabpanel" aria-labelledby="tab-optimizer" hidden></div>
+    <div id="history-workspace" role="tabpanel" aria-labelledby="tab-history" hidden></div>
+  </main>
+
+  <template id="result-side-template">
+    <section class="result-side">
+      <header class="result-side-header">
+        <h3 class="result-side-title"></h3>
+        <dl class="result-win">
+          <dt>勝率</dt>
+          <dd></dd>
+        </dl>
+      </header>
+
+      <section class="result-distribution">
+        <h4>残存兵数の分布</h4>
+        <p class="survivor-empty note" hidden>決着した試行がありません。</p>
+        <div class="survivor-chart">
+          <p class="survivor-zero note"></p>
+          <canvas class="survivor-canvas" role="img"></canvas>
+          <details>
+            <summary>区間別の数値</summary>
+            <table class="survivor-bins"></table>
+          </details>
+        </div>
+      </section>
+
+      <div class="table-scroll result-troop-scroll" tabindex="0">
+        <table class="result-troops"></table>
+      </div>
+
+      <details class="result-skill-group">
+        <summary>兵士スキルの発動回数</summary>
+        <table class="result-skills"></table>
+      </details>
+      <details class="result-skill-group result-hero-group">
+        <summary>英雄スキルの発動回数</summary>
+        <p class="note"></p>
+        <table class="result-hero-skills"></table>
+      </details>
+
+      <section class="result-joiners" hidden>
+        <h4>乗り英雄の適用結果</h4>
+        <p class="note" hidden>適用なし</p>
+        <table hidden></table>
+      </section>
+    </section>
+  </template>
+
+  <template id="army-controls">
+    <div class="army-controls">
+      <div class="army-control-row">
+        <label>兵士数の入力
+          <select class="count-mode">
+            <option value="direct">兵種ごとに人数を指定</option>
+            <option value="ratio">総数と比率を指定</option>
+          </select>
+        </label>
+        <label>ティア／火晶を一括変更<select class="bulk-profile"></select></label>
+      </div>
+      <div class="ratios" hidden>
+        <label>総兵士数<input type="number" class="ratio-total" min="1" max="30000000" step="1" required></label>
+        <label>盾 %<input type="number" class="ratio" min="0" step="any" required></label>
+        <label>槍 %<input type="number" class="ratio" min="0" step="any" required></label>
+        <label>弓 %<input type="number" class="ratio" min="0" step="any" required></label>
+      </div>
+    </div>
+  </template>
+  <template id="unit-template">
+    <fieldset class="unit">
+      <legend></legend>
+      <div class="unit-fields">
+        <label>兵数<input class="count" type="number" min="0" max="10000000" step="1" required></label>
+        <label>ティア / 火晶<select class="profile" required></select></label>
+        <label>攻撃 %<input class="bonus" type="number" max="100000" step="any" required></label>
+        <label>防御 %<input class="bonus" type="number" max="100000" step="any" required></label>
+        <label>殺傷 %<input class="bonus" type="number" max="100000" step="any" required></label>
+        <label>HP %<input class="bonus" type="number" max="100000" step="any" required></label>
+      </div>
+    </fieldset>
+  </template>
+</body>
+</html>

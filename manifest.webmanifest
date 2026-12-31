@@ -1,0 +1,12 @@
+{
+  "id": "./",
+  "name": "WOS戦闘シミュレータ",
+  "short_name": "WOS戦闘試算",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faf9fe",
+  "theme_color": "#faf9fe",
+  "icons": [{ "src": "./icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}
